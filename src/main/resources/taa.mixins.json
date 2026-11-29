@@ -13,6 +13,8 @@
     "CameraSetupEventMixin",
     "ClientGunTooltipMixin",
     "client.animation.ObjectAnimationRunnerMixin",
+    "client.GunAnimationStateContextMixin",
+    "client.GunHudOverlayContextMixin",
     "client.GunPropertyDiagramsPanelScopeMixin",
     "HeatBarOverlayMixin",
     "client.TaaClientPacketListenerMixin"
