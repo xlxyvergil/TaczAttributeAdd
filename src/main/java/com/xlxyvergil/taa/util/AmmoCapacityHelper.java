@@ -80,48 +80,60 @@ public class AmmoCapacityHelper {
     /**
      * 以 TACZ 原生容量为基数，套用玩家属性与兼容链（GunsmithLib / KuvaLich / KubeJS）算出最终容量。
      * 无射击者或该枪为背包直读型时，原样返回 original。
+     * <p>
+     * 这是唯一的容量求值入口：GunsmithLib 属性求值、属性事件触发都发生在这一次调用里，
+     * 求值期间可能回调的 {@code getAmmoCountWithAttachment} 会被 {@link PanelDrawScope#isComputing()} 挡住，
+     * 不会形成递归。
      *
      * @param original TACZ 原生容量（含扩容弹匣），仅在 KubeJS 兼容中作为原值参数使用
      */
     public static int applyCapacity(int original, ItemStack gunItem, @Nullable LivingEntity shooter) {
-        if (shooter == null || shouldSkipCapacityModifier(gunItem)) {
+        if (shooter == null || shouldSkipCapacityModifier(gunItem) || PanelDrawScope.isComputing()) {
             return original;
         }
-        int base = applyMagazineAttribute(original, shooter);
-        return computeFinalAmmoCapacity(base, gunItem, shooter, original, 0);
-    }
-
-    /**
-     * 属性面板弹匣行专用：把 {@code GunData#getAmmoAmount()}（枪包基础弹匣）替换成展示值。
-     * <p>
-     * TACZ 的弹匣行主数字就是基础弹匣，容量只以绿色差值呈现且差值被夹成非负，
-     * 因此容量低于基础弹匣时面板会显示错误。这里返回「最终容量与基础弹匣的较小值」：
-     * 容量大于基础弹匣时主数字仍为基础弹匣（差值正常显示加量），
-     * 容量小于基础弹匣时主数字直接变成容量（差值恰好为 0）。
-     */
-    public static int panelDisplayAmmo(GunData gunData, LivingEntity viewer, int originalAmmoAmount) {
-        ItemStack gunItem = viewer.getMainHandItem();
-        IGun iGun = IGun.getIGunOrNull(gunItem);
-        if (iGun == null) {
-            return originalAmmoAmount;
-        }
-        ResourceLocation gunId = iGun.getGunId(gunItem);
-        if (gunId == null) {
-            return originalAmmoAmount;
-        }
-        var optIndex = TimelessAPI.getCommonGunIndex(gunId);
-        if (optIndex.isEmpty() || optIndex.get().getGunData() != gunData) {
-            return originalAmmoAmount;
-        }
-        int base;
         PanelDrawScope.beginCompute();
         try {
-            base = resolveBaseCapacity(gunItem, gunData);
+            int base = applyMagazineAttribute(original, shooter);
+            return computeFinalAmmoCapacity(base, gunItem, shooter, original, 0);
         } finally {
             PanelDrawScope.endCompute();
         }
+    }
+
+    /**
+     * 属性面板弹匣行专用：在面板绘制入口一次算好展示值，压入 {@link PanelDrawScope}。
+     * <p>
+     * 这里才是请求 GunsmithLib 数据的位置（展示层入口），不在 getter 里做：
+     * <ul>
+     *   <li>主数字 = min(最终容量, 枪包基础弹匣)：容量大于基础弹匣时显示基础弹匣（差值正常显示加量），
+     *       容量小于基础弹匣时直接显示容量（差值恰好为 0）；</li>
+     *   <li>容量值 = 最终容量，供 TACZ 的绿色差值（{@code getAmmoCountWithAttachment}）使用。</li>
+     * </ul>
+     *
+     * @return 本次面板绘制用的展示值；玩家空手或枪械数据未加载时返回 null
+     */
+    @Nullable
+    public static PanelDrawScope.DisplayValues computePanelDisplay(@Nullable LivingEntity viewer) {
+        if (viewer == null) {
+            return null;
+        }
+        ItemStack gunItem = viewer.getMainHandItem();
+        IGun iGun = IGun.getIGunOrNull(gunItem);
+        if (iGun == null) {
+            return null;
+        }
+        ResourceLocation gunId = iGun.getGunId(gunItem);
+        if (gunId == null) {
+            return null;
+        }
+        var optIndex = TimelessAPI.getCommonGunIndex(gunId);
+        if (optIndex.isEmpty()) {
+            return null;
+        }
+        GunData gunData = optIndex.get().getGunData();
+        int base = resolveBaseCapacity(gunItem, gunData);
         int capacity = applyCapacity(base, gunItem, viewer);
-        return Math.min(capacity, originalAmmoAmount);
+        return new PanelDrawScope.DisplayValues(gunData, Math.min(capacity, gunData.getAmmoAmount()), capacity);
     }
 
     /**
