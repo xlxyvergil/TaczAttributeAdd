@@ -27,9 +27,9 @@ public class SyncConfigPacket {
     
     /** 伤害计算模式的枚举名（接收端用 valueOf 还原成 DamageCalculationMode）。 */
     private final String damageMode;
-    /** 暴击率属性的注册 ID，默认指向 Apothic Attributes 的 crit_chance。 */
+    /** 暴击率属性 ID，空表示自动 */
     private final String critChanceAttr;
-    /** 暴击伤害属性的注册 ID，默认指向 Apothic Attributes 的 crit_damage。 */
+    /** 暴击伤害属性 ID，空表示自动 */
     private final String critDamageAttr;
     /** 面板显示语言的枚举名（valueOf 还原成 DisplayLanguage）。 */
     private final String displayLang;

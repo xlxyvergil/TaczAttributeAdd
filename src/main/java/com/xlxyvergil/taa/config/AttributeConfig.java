@@ -49,16 +49,12 @@ public class AttributeConfig {
         BUILDER.push("暴击属性显示设置");
         
         CRIT_CHANCE_ATTRIBUTE = BUILDER
-                .comment("暴击率属性完整ID（格式：命名空间:属性名）",
-                        "默认: attributeslib:crit_chance",
-                        "示例: last_one:crit_chance")
-                .define("critChanceAttribute", "attributeslib:crit_chance");
+                .comment("暴击率属性ID，留空自动选（有 fusedcritical 用它，没有用 attributeslib）")
+                .define("critChanceAttribute", "");
         
         CRIT_DAMAGE_ATTRIBUTE = BUILDER
-                .comment("暴击伤害属性完整ID（格式：命名空间:属性名）",
-                        "默认: attributeslib:crit_damage",
-                        "示例: last_one:crit_damage")
-                .define("critDamageAttribute", "attributeslib:crit_damage");
+                .comment("暴击伤害属性ID，留空自动选（有 fusedcritical 用它，没有用 attributeslib）")
+                .define("critDamageAttribute", "");
         
         BUILDER.pop();
         
