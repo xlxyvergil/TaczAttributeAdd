@@ -39,7 +39,7 @@ public final class TaaPanelModifier implements IAttachmentModifier<Object, Objec
         EXPLOSION("taa_explosion", 2),
         /** 装填时间，1 行。 */
         RELOAD("taa_reload", 1),
-        /** 暴击率 + 暴击伤害，行数取决于 Apothic Attributes 的数据。 */
+        /** 暴击率 + 暴击伤害，行数看有没有可用的属性 */
         CRIT("taa_crit", -1),
         /** 近战伤害 + 近战距离，2 行。 */
         MELEE("taa_melee", 2),

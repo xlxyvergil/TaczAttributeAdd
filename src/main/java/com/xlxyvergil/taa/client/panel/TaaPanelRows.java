@@ -211,7 +211,7 @@ public final class TaaPanelRows {
                 positive, negative, String.format("%.2fs", modified), false));
     }
 
-    /** 暴击率 + 暴击伤害（Apothic Attributes 存在时才有数据）。 */
+    /** 暴击率 + 暴击伤害（配置项优先，其次 fusedcritical，再 apothic） */
     public static List<DiagramsData> crit(@Nullable ItemStack gunItem, GunData gunData) {
         LocalPlayer player = Minecraft.getInstance().player;
         if (player == null) {

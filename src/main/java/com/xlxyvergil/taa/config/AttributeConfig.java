@@ -54,16 +54,12 @@ public class AttributeConfig {
         BUILDER.push("暴击属性显示设置");
         
         CRIT_CHANCE_ATTRIBUTE = BUILDER
-                .comment("暴击率属性完整ID（格式：命名空间:属性名）",
-                        "默认: apothic_attributes:crit_chance",
-                        "示例: last_one:crit_chance")
-                .define("critChanceAttribute", "apothic_attributes:crit_chance");
+                .comment("暴击率属性ID，留空自动选（有 fusedcritical 用它，没有用 apothic_attributes）")
+                .define("critChanceAttribute", "");
         
         CRIT_DAMAGE_ATTRIBUTE = BUILDER
-                .comment("暴击伤害属性完整ID（格式：命名空间:属性名）",
-                        "默认: apothic_attributes:crit_damage",
-                        "示例: last_one:crit_damage")
-                .define("critDamageAttribute", "apothic_attributes:crit_damage");
+                .comment("暴击伤害属性ID，留空自动选（有 fusedcritical 用它，没有用 apothic_attributes）")
+                .define("critDamageAttribute", "");
         
         BUILDER.pop();
         
