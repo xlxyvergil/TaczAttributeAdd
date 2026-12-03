@@ -111,35 +111,57 @@ jobs:
           set -euo pipefail
           tag='${{ steps.meta.outputs.tag }}'
           title='${{ steps.meta.outputs.title }}'
+          server='${{ github.server_url }}'
+          repo='${{ github.repository }}'
+
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists - refreshing its assets"
             gh release upload "$tag" dist/*.jar --clobber
             exit 0
           fi
 
-          # 找上一个 tag 作为 changelog 起点；找不到说明是该分支首发，
-          # GitHub 的 --generate-notes 只会给一条 /commits/<tag> 全量链接，所以自己按提交类型整理。
+          # 以本分支上一个 tag 为 changelog 起点；找不到说明是该分支首发，改用全量提交。
           prev_tag=$(git describe --tags --abbrev=0 --exclude="$tag" 2>/dev/null || true)
-
           if [ -n "$prev_tag" ]; then
-            echo "Generating changelog since $prev_tag"
-            gh release create "$tag" dist/*.jar \
-              --title "$title" \
-              --notes-start-tag "$prev_tag" \
-              --generate-notes
+            range="${prev_tag}..${GITHUB_SHA}"
+            echo "Building changelog from $range"
           else
+            range="${GITHUB_SHA}"
             echo "First release on this branch - building changelog from the full commit history"
-            {
-              echo "## $title"
-              echo
-              echo "首发构建：以下为从初始提交到 \`$tag\` 的全部提交。"
-              git log --no-merges --reverse --pretty=format:'%s%x1f%h' "$tag" \
-                | awk -F'\037' '{ t=$1; h=$2; if (t ~ /^feat/) g="新功能"; else if (t ~ /^fix/) g="修复"; else if (t ~ /^refactor/) g="重构"; else if (t ~ /^docs/) g="文档"; else if (t ~ /^(ci|build|chore)/) g="构建与维护"; else g="其他"; items[g] = items[g] "- " t " (" h ")\n" } END { n = split("新功能|修复|重构|文档|构建与维护|其他", o, "|"); for (i = 1; i <= n; i++) { k = o[i]; if (k in items) { print ""; print "### " k; printf "%s", items[k] } } }'
-              echo
-              echo "**Full Changelog**: ${{ github.server_url }}/${{ github.repository }}/commits/$tag"
-            } > release-notes.md
-            cat release-notes.md
-            gh release create "$tag" dist/*.jar \
-              --title "$title" \
-              --notes-file release-notes.md
           fi
+
+          # 仓库直接推提交、不走 PR，GitHub 的 --generate-notes 只会给出一条
+          # compare 链接；所以这里自己按提交类型整理更新日志。
+          {
+            echo "## $title"
+            git log --no-merges --reverse --pretty=format:'%s%x09%h' "$range" \
+              | awk -F'\t' '
+                  {
+                    t = $1; h = $2;
+                    if (t ~ /^feat/)                  g = "新功能";
+                    else if (t ~ /^fix/)              g = "修复";
+                    else if (t ~ /^refactor/)         g = "重构";
+                    else if (t ~ /^docs/)             g = "文档";
+                    else if (t ~ /^(ci|build|chore)/) g = "构建与维护";
+                    else                              g = "其他";
+                    items[g] = items[g] "- " t " (" h ")\n";
+                  }
+                  END {
+                    n = split("新功能|修复|重构|文档|构建与维护|其他", order, "|");
+                    for (i = 1; i <= n; i++) {
+                      k = order[i];
+                      if (k in items) { print ""; print "### " k; printf "%s", items[k] }
+                    }
+                  }'
+            echo
+            if [ -n "$prev_tag" ]; then
+              echo "**Full Changelog**: ${server}/${repo}/compare/${prev_tag}...${tag}"
+            else
+              echo "**Full Changelog**: ${server}/${repo}/commits/${tag}"
+            fi
+          } > release-notes.md
+
+          cat release-notes.md
+          gh release create "$tag" dist/*.jar \
+            --title "$title" \
+            --notes-file release-notes.md
