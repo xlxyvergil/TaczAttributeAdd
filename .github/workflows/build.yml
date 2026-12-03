@@ -157,3 +157,113 @@ jobs:
           gh release create "$tag" dist/*.jar \
             --title "$title" \
             --notes-file release-notes.md
+
+      # ---- 自动上传到 Modrinth / CurseForge ----
+      # 未配置 Secrets/Variables 时自动跳过，不影响 GitHub Release。
+      - name: Upload to Modrinth
+        id: modrinth
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          MODRINTH_PROJECT_ID: ${{ vars.MODRINTH_PROJECT_ID }}
+          RELEASE_TYPE: ${{ vars.RELEASE_TYPE }}
+          JAR_BASE: ${{ needs.build.outputs.jar_base }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MODRINTH_TOKEN:-}" ] || [ -z "${MODRINTH_PROJECT_ID:-}" ]; then
+            echo "::notice::MODRINTH_TOKEN / MODRINTH_PROJECT_ID not configured - skipping Modrinth upload"
+            exit 0
+          fi
+          mod_id=$(grep -E '^mod_id=' gradle.properties | head -n1 | cut -d= -f2- | tr -d '[:space:]')
+          mod_name=$(grep -E '^mod_name=' gradle.properties | head -n1 | cut -d= -f2- | sed 's/[[:space:]]*$//')
+          mc=$(grep -E '^minecraft_version=' gradle.properties | head -n1 | cut -d= -f2- | tr -d '[:space:]')
+          if grep -qE '^neo_version=' gradle.properties; then loader=neoforge; else loader=forge; fi
+          # 版本号取 jar 名去掉 mod id 的部分（如 1.4.8+1.21.1），与 Modrinth 上的历史版本命名一致。
+          version="${JAR_BASE#${mod_id}-}"
+          release_type="${RELEASE_TYPE:-release}"
+          jar="dist/${JAR_BASE}.jar"
+          [ -f "$jar" ] || jar=$(ls dist/*.jar 2>/dev/null | head -n1 || true)
+          if [ -z "${jar:-}" ] || [ ! -f "$jar" ]; then echo '::error::no jar found in dist'; exit 1; fi
+          name="${mod_name} ${version}"
+          changelog=$(cat release-notes.md 2>/dev/null || echo "$version")
+          # 同一版本号 + 同一 loader 已经存在时跳过，避免重复触发时产生重复版本。
+          existing=$(curl -sS -m 120 "https://api.modrinth.com/v2/project/${MODRINTH_PROJECT_ID}/version" \
+            | jq -r --arg vn "$version" --arg ld "$loader" '[.[] | select(.version_number == $vn and ((.loaders // []) | index($ld)))][0].id // empty')
+          if [ -n "$existing" ]; then
+            echo "::notice::Modrinth version ${version} (${loader}) already exists (${existing}) - skipping upload"
+            exit 0
+          fi
+          data=$(jq -n \
+            --arg name "$name" --arg vn "$version" --arg cl "$changelog" \
+            --arg gv "$mc" --arg ld "$loader" --arg rt "$release_type" --arg pid "$MODRINTH_PROJECT_ID" \
+            '{name:$name, version_number:$vn, changelog:$cl, game_versions:[$gv], loaders:[$ld], version_type:$rt, dependencies:[], featured:false, project_id:$pid, file_parts:["file"], primary_file:"file"}')
+          data_file=$(mktemp)
+          printf '%s' "$data" > "$data_file"
+          http=$(curl -sS -m 300 -o /tmp/modrinth.json -w '%{http_code}' -X POST 'https://api.modrinth.com/v2/version' \
+            -H "Authorization: ${MODRINTH_TOKEN}" \
+            -F "data=<${data_file}" \
+            -F "file=@${jar}")
+          if [ "$http" != "200" ]; then
+            echo "::error::Modrinth upload failed (HTTP $http): $(cat /tmp/modrinth.json)"
+            exit 1
+          fi
+          echo "Modrinth version created: $(jq -r '.id // "unknown"' /tmp/modrinth.json)"
+
+      - name: Upload to CurseForge
+        id: curseforge
+        env:
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+          CURSEFORGE_PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          RELEASE_TYPE: ${{ vars.RELEASE_TYPE }}
+          JAR_BASE: ${{ needs.build.outputs.jar_base }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CURSEFORGE_TOKEN:-}" ] || [ -z "${CURSEFORGE_PROJECT_ID:-}" ]; then
+            echo "::notice::CURSEFORGE_TOKEN / CURSEFORGE_PROJECT_ID not configured - skipping CurseForge upload"
+            exit 0
+          fi
+          mc=$(grep -E '^minecraft_version=' gradle.properties | head -n1 | cut -d= -f2- | tr -d '[:space:]')
+          if grep -qE '^neo_version=' gradle.properties; then loader_name='NeoForge'; else loader_name='Forge'; fi
+          release_type="${RELEASE_TYPE:-release}"
+          jar="dist/${JAR_BASE}.jar"
+          [ -f "$jar" ] || jar=$(ls dist/*.jar 2>/dev/null | head -n1 || true)
+          if [ -z "${jar:-}" ] || [ ! -f "$jar" ]; then echo '::error::no jar found in dist'; exit 1; fi
+          file_name=$(basename "$jar")
+          changelog=$(cat release-notes.md 2>/dev/null || echo "$JAR_BASE")
+          # 同一个文件名已经上传过就跳过，避免重复触发时在 CurseForge 上留下重复文件。
+          dup=$(curl -sS -m 60 -H "X-Api-Token: ${CURSEFORGE_TOKEN}" \
+                "https://minecraft.curseforge.com/api/projects/${CURSEFORGE_PROJECT_ID}/files" 2>/dev/null \
+              | jq -r --arg fn "$file_name" 'if type == "array" then ([.[] | select((.fileName // "") == $fn or (.displayName // "") == $fn)][0].id // empty) else "" end' 2>/dev/null || true)
+          if [ -n "$dup" ]; then
+            echo "::notice::CurseForge already has ${file_name} (file id ${dup}) - skipping upload"
+            exit 0
+          fi
+          versions=$(curl -sS -m 120 -H "X-Api-Token: ${CURSEFORGE_TOKEN}" 'https://minecraft.curseforge.com/api/game/versions')
+          mc_id=$(printf '%s' "$versions" | jq -r --arg n "$mc" '[.[] | select(.name == $n)][0].id // empty')
+          loader_id=$(printf '%s' "$versions" | jq -r --arg n "$loader_name" '[.[] | select(.name == $n)][0].id // empty')
+          env_id=$(printf '%s' "$versions" | jq -r '[.[] | select(.name == "Client and Server")][0].id // empty')
+          if [ -z "$env_id" ]; then env_id=$(printf '%s' "$versions" | jq -r '[.[] | select(.name == "Client")][0].id // empty'); fi
+          if [ -z "$mc_id" ] || [ -z "$loader_id" ] || [ -z "$env_id" ]; then
+            echo "::error::could not resolve CurseForge game version ids for ${mc} / ${loader_name} / environment"
+            exit 1
+          fi
+          meta=$(jq -n --arg cl "$changelog" --arg name "$file_name" --arg rt "$release_type" \
+            --argjson mid "$mc_id" --argjson lid "$loader_id" --argjson eid "$env_id" \
+            '{changelog:$cl, changelogType:"markdown", displayName:$name, gameVersions:[$mid,$lid,$eid], releaseType:$rt, isMarkedForManualRelease:false}')
+          meta_file=$(mktemp)
+          printf '%s' "$meta" > "$meta_file"
+          upload() {
+            curl -sS -m 300 -o /tmp/cf.json -w '%{http_code}' -X POST "$1" \
+              -H "X-Api-Token: ${CURSEFORGE_TOKEN}" \
+              -F "metadata=<${meta_file}" \
+              -F "file=@${jar}"
+          }
+          http=$(upload "https://minecraft.curseforge.com/api/projects/${CURSEFORGE_PROJECT_ID}/upload-file")
+          if [ "$http" = "404" ]; then
+            echo "::notice::upload-file endpoint not found, retrying legacy uploadFile endpoint"
+            http=$(upload "https://minecraft.curseforge.com/api/projects/${CURSEFORGE_PROJECT_ID}/uploadFile")
+          fi
+          if [ "$http" != "200" ]; then
+            echo "::error::CurseForge upload failed (HTTP $http): $(cat /tmp/cf.json)"
+            exit 1
+          fi
+          echo "CurseForge file uploaded: $(jq -r '.id // "unknown"' /tmp/cf.json 2>/dev/null || cat /tmp/cf.json)"
