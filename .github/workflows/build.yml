@@ -229,10 +229,12 @@ jobs:
           if [ -z "${jar:-}" ] || [ ! -f "$jar" ]; then echo '::error::no jar found in dist'; exit 1; fi
           file_name=$(basename "$jar")
           changelog=$(cat release-notes.md 2>/dev/null || echo "$JAR_BASE")
-          # 同一个文件名已经上传过就跳过，避免重复触发时在 CurseForge 上留下重复文件。
+          # 同一版本已经上传过就跳过，避免重复触发时在 CurseForge 上留下重复文件。
+          # 旧文件名形如 taa-1.4.8-1.21.1.jar（MC 版本前是 -），新构建是 +，比较时统一成 -。
+          file_key=$(printf '%s' "${file_name%.jar}" | tr '+' '-')
           dup=$(curl -sS -m 60 -H "X-Api-Token: ${CURSEFORGE_TOKEN}" \
                 "https://minecraft.curseforge.com/api/projects/${CURSEFORGE_PROJECT_ID}/files" 2>/dev/null \
-              | jq -r --arg fn "$file_name" 'if type == "array" then ([.[] | select((.fileName // "") == $fn or (.displayName // "") == $fn)][0].id // empty) else "" end' 2>/dev/null || true)
+              | jq -r --arg k "$file_key" 'if type == "array" then ([.[] | select(([(.fileName // ""), (.displayName // "")] | map(sub("\\.jar$"; "") | gsub("\\+"; "-")) | index($k)) != null)][0].id // empty) else "" end' 2>/dev/null || true)
           if [ -n "$dup" ]; then
             echo "::notice::CurseForge already has ${file_name} (file id ${dup}) - skipping upload"
             exit 0
