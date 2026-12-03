@@ -1,7 +1,7 @@
-﻿name: Build & Release
+name: Build & Release
 
-# 鍙湁鎺ㄩ€?v* 鏍囩鎵嶄細鏋勫缓骞跺彂甯?Release锛涘垎鏀帹閫佷笉瑙﹀彂銆?
-# 鎵嬪姩瑙﹀彂锛坵orkflow_dispatch锛夊彧鏋勫缓锛屼笉鍙戝竷銆?
+# 只有推送 v* 标签才会构建并发布 Release；分支推送不触发。
+# 手动触发（workflow_dispatch）只构建，不发布。
 on:
   push:
     tags:
@@ -98,7 +98,7 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           case "$tag" in
             *"$mod_version"*) ;;
-            *) echo "::error::鏍囩 $tag 涓?gradle.properties 鐨?mod_version=$mod_version 涓嶄竴鑷达紝鍏堟敼 mod_version 鍐嶆墦鏍囩"; exit 1 ;;
+            *) echo "::error::标签 $tag 与 gradle.properties 的 mod_version=$mod_version 不一致，先改 mod_version 再打标签"; exit 1 ;;
           esac
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "title=${mod_name} ${tag}" >> "$GITHUB_OUTPUT"
@@ -111,35 +111,57 @@ jobs:
           set -euo pipefail
           tag='${{ steps.meta.outputs.tag }}'
           title='${{ steps.meta.outputs.title }}'
+          server='${{ github.server_url }}'
+          repo='${{ github.repository }}'
+
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists - refreshing its assets"
             gh release upload "$tag" dist/*.jar --clobber
             exit 0
           fi
 
-          # 鎵句笂涓€涓?tag 浣滀负 changelog 璧风偣锛涙壘涓嶅埌璇存槑鏄鍒嗘敮棣栧彂锛?
-          # GitHub 鐨?--generate-notes 鍙細缁欎竴鏉?/commits/<tag> 鍏ㄩ噺閾炬帴锛屾墍浠ヨ嚜宸辨寜鎻愪氦绫诲瀷鏁寸悊銆?
+          # 以本分支上一个 tag 为 changelog 起点；找不到说明是该分支首发，改用全量提交。
           prev_tag=$(git describe --tags --abbrev=0 --exclude="$tag" 2>/dev/null || true)
-
           if [ -n "$prev_tag" ]; then
-            echo "Generating changelog since $prev_tag"
-            gh release create "$tag" dist/*.jar \
-              --title "$title" \
-              --notes-start-tag "$prev_tag" \
-              --generate-notes
+            range="${prev_tag}..${GITHUB_SHA}"
+            echo "Building changelog from $range"
           else
+            range="${GITHUB_SHA}"
             echo "First release on this branch - building changelog from the full commit history"
-            {
-              echo "## $title"
-              echo
-              echo "棣栧彂鏋勫缓锛氫互涓嬩负浠庡垵濮嬫彁浜ゅ埌 \`$tag\` 鐨勫叏閮ㄦ彁浜ゃ€?
-              git log --no-merges --reverse --pretty=format:'%s%x1f%h' "$tag" \
-                | awk -F'\037' '{ t=$1; h=$2; if (t ~ /^feat/) g="鏂板姛鑳?; else if (t ~ /^fix/) g="淇"; else if (t ~ /^refactor/) g="閲嶆瀯"; else if (t ~ /^docs/) g="鏂囨。"; else if (t ~ /^(ci|build|chore)/) g="鏋勫缓涓庣淮鎶?; else g="鍏朵粬"; items[g] = items[g] "- " t " (" h ")\n" } END { n = split("鏂板姛鑳絴淇|閲嶆瀯|鏂囨。|鏋勫缓涓庣淮鎶鍏朵粬", o, "|"); for (i = 1; i <= n; i++) { k = o[i]; if (k in items) { print ""; print "### " k; printf "%s", items[k] } } }'
-              echo
-              echo "**Full Changelog**: ${{ github.server_url }}/${{ github.repository }}/commits/$tag"
-            } > release-notes.md
-            cat release-notes.md
-            gh release create "$tag" dist/*.jar \
-              --title "$title" \
-              --notes-file release-notes.md
           fi
+
+          # 仓库直接推提交、不走 PR，GitHub 的 --generate-notes 只会给出一条
+          # compare 链接；所以这里自己按提交类型整理更新日志。
+          {
+            echo "## $title"
+            git log --no-merges --reverse --pretty=format:'%s%x09%h' "$range" \
+              | awk -F'\t' '
+                  {
+                    t = $1; h = $2;
+                    if (t ~ /^feat/)                  g = "新功能";
+                    else if (t ~ /^fix/)              g = "修复";
+                    else if (t ~ /^refactor/)         g = "重构";
+                    else if (t ~ /^docs/)             g = "文档";
+                    else if (t ~ /^(ci|build|chore)/) g = "构建与维护";
+                    else                              g = "其他";
+                    items[g] = items[g] "- " t " (" h ")\n";
+                  }
+                  END {
+                    n = split("新功能|修复|重构|文档|构建与维护|其他", order, "|");
+                    for (i = 1; i <= n; i++) {
+                      k = order[i];
+                      if (k in items) { print ""; print "### " k; printf "%s", items[k] }
+                    }
+                  }'
+            echo
+            if [ -n "$prev_tag" ]; then
+              echo "**Full Changelog**: ${server}/${repo}/compare/${prev_tag}...${tag}"
+            else
+              echo "**Full Changelog**: ${server}/${repo}/commits/${tag}"
+            fi
+          } > release-notes.md
+
+          cat release-notes.md
+          gh release create "$tag" dist/*.jar \
+            --title "$title" \
+            --notes-file release-notes.md
