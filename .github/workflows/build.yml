@@ -111,8 +111,6 @@ jobs:
           set -euo pipefail
           tag='${{ steps.meta.outputs.tag }}'
           title='${{ steps.meta.outputs.title }}'
-          server='${{ github.server_url }}'
-          repo='${{ github.repository }}'
 
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists - refreshing its assets"
@@ -153,12 +151,6 @@ jobs:
                       if (k in items) { print ""; print "### " k; printf "%s", items[k] }
                     }
                   }'
-            echo
-            if [ -n "$prev_tag" ]; then
-              echo "**Full Changelog**: ${server}/${repo}/compare/${prev_tag}...${tag}"
-            else
-              echo "**Full Changelog**: ${server}/${repo}/commits/${tag}"
-            fi
           } > release-notes.md
 
           cat release-notes.md
