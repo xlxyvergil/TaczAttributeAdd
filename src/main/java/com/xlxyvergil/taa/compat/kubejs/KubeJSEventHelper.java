@@ -21,6 +21,10 @@ public class KubeJSEventHelper {
             if (!ModList.get().isLoaded("kubejs")) {
                 return displayValue;
             }
+            // 显示事件只属于逻辑客户端；专用服务端或集成服务端线程不得求值 CLIENT 脚本。
+            if (shooter == null || shooter.level() == null || !shooter.level().isClientSide()) {
+                return displayValue;
+            }
             
             // 创建事件实例
             TAAPropertyDisplayEvents.PropertyDisplayEventJS event = 

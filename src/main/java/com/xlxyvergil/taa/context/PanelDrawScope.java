@@ -10,11 +10,11 @@ import javax.annotation.Nullable;
  * TACZ 的弹匣行主数字取的是 {@code GunData#getAmmoAmount()}（枪包基础弹匣），
  * 容量只以绿色差值呈现；容量低于基础弹匣时差值会被夹成 0，导致面板显示错误。
  * <p>
- * 展示值在面板绘制入口 {@code GunPropertyDiagrams#draw} 一次算好并压入本缓存：
- * 请求 GunsmithLib 属性值、触发 {@code ItemAttributeModifierEvent} 都只发生在这个入口，
- * 绘制期间两个数据 getter（{@code GunData#getAmmoAmount()}、
- * {@code AttachmentDataUtils#getAmmoCountWithAttachment}）只读缓存做纯值替换，
- * 不再从 getter 里请求 GunsmithLib / 触发属性事件，避免与神化的 BOLT_ACTION 分类互相递归。
+ * 主数字展示值在面板绘制入口 {@code GunPropertyDiagrams#draw} 一次算好并压入本缓存，
+ * {@code GunDataContextMixin} 仅在面板绘制期把 {@code GunData#getAmmoAmount()} 替换成主数字。
+ * 弹匣上限不再从本缓存替换容量 getter：TaCZ 面板调用真实的容量 getter，经过与 HUD、服务端
+ * 相同的 TAA 原生取值修正 + 外部返回值修正链；容量 getter 内部读取原生基础值时由 raw-base
+ * 作用域避开主数字替换，因此不会把展示值再次当作原生容量参与计算。
  * <p>
  * 计数器式实现：面板绘制可能被其它读取嵌套，只有计数归零才算离开绘制期。
  */

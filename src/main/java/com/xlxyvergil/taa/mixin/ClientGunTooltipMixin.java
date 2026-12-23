@@ -4,10 +4,10 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.tacz.guns.client.tooltip.ClientGunTooltip;
 import com.tacz.guns.resource.index.CommonGunIndex;
 import com.xlxyvergil.taa.context.ShooterContext;
@@ -18,28 +18,23 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
 /**
- * 枪械 tooltip 展示修正。弹匣容量与当前弹药均不再在此处处理：
- * 容量由 {@code AttachmentDataUtils#getAmmoCountWithAttachment} 上的全局拦截统一应用。
- * 这里只负责在 tooltip 读取期间压入本地玩家上下文，让没有射击者的客户端读取也能吃到属性。
+ * 枪械 tooltip：用 try/finally 作用域在读取期间提供本地玩家上下文。
+ * 容量/当前弹药数值不由本 mixin 重写：TaCZ tooltip 实际调用容量 getter 与 IGun 当前弹量，
+ * 容量 getter 走统一 TAA 属性 + 外部修正链；tooltip 本身对当前弹量和最大弹量采用同一
+ * “含膛内弹”口径（总弹数 / 总容量），与 HUD 百分比一致。
  */
 @Mixin(value = ClientGunTooltip.class, remap = false)
 @OnlyIn(Dist.CLIENT)
 public class ClientGunTooltipMixin {
 
-    /**
-     * tooltip 读取弹匣容量时压入本地玩家。
-     * <p>
-     * TACZ 的 tooltip 只展示本地玩家的枪，被包装的 {@code getAmmoCountWithAttachment} 拿不到射击者，
-     * 这里在 {@code getText} 首尾压入/弹出本地玩家，供公共拦截点按属性计算容量。
-     */
-    @Inject(method = "getText", at = @At("HEAD"))
-    private void taa$pushTooltipShooter(CallbackInfo ci) {
+    @WrapMethod(method = "getText")
+    private void taa$wrapGetText(Operation<Void> original) {
         ShooterContext.pushShooter(Minecraft.getInstance().player);
-    }
-
-    @Inject(method = "getText", at = @At("RETURN"))
-    private void taa$popTooltipShooter(CallbackInfo ci) {
-        ShooterContext.popShooter();
+        try {
+            original.call();
+        } finally {
+            ShooterContext.popShooter();
+        }
     }
 
     /**

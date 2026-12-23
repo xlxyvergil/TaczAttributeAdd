@@ -1,41 +1,38 @@
 package com.xlxyvergil.taa.mixin;
 
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.resource.modifier.AttachmentPropertyManager;
 import com.xlxyvergil.taa.context.GunTypeContext;
 import com.xlxyvergil.taa.context.ShooterContext;
-
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 
-@Mixin(AttachmentPropertyManager.class)
+/**
+ * 属性变更事件期间同时提供射击者与枪型上下文；{@code @WrapMethod + try/finally}
+ * 保证即使其它监听器取消/抛异常也不会泄漏。
+ */
+@Mixin(value = AttachmentPropertyManager.class, remap = false)
 public class AttachmentPropertyManagerMixin {
-    
-    @Inject(method = "postChangeEvent", at = @At("HEAD"), remap = false)
-    private static void onPostChangeEvent(LivingEntity shooter, ItemStack gunItem, CallbackInfo ci) {
-        // 压入当前射击者与枪型，供同步触发的事件监听器使用
+
+    @WrapMethod(method = "postChangeEvent", remap = false)
+    private static void taa$wrapPostChangeEvent(LivingEntity shooter, ItemStack gunItem, Operation<Void> original) {
         ShooterContext.pushShooter(shooter);
         GunTypeContext.pushGunType(getGunType(gunItem));
+        try {
+            original.call(shooter, gunItem);
+        } finally {
+            GunTypeContext.popGunType();
+            ShooterContext.popShooter();
+        }
     }
-    
-    @Inject(method = "postChangeEvent", at = @At("RETURN"), remap = false)
-    private static void afterPostChangeEvent(LivingEntity shooter, ItemStack gunItem, CallbackInfo ci) {
-        // 无论 postChangeEvent 是否因非枪物品而提前返回，都必须成对弹出，避免上下文泄漏
-        GunTypeContext.popGunType();
-        ShooterContext.popShooter();
-    }
-    
-    /**
-     * 通过 TACZ API 获取枪械类型，失败返回 null。
-     */
+
+    /** 通过 TaCZ API 获取枪械类型，失败返回 null。 */
     @Unique
     private static String getGunType(ItemStack gunItem) {
         if (gunItem == null || gunItem.isEmpty()) {
@@ -46,13 +43,10 @@ public class AttachmentPropertyManagerMixin {
             if (iGun == null) {
                 return null;
             }
-            
             ResourceLocation gunId = iGun.getGunId(gunItem);
-            
             return TimelessAPI.getCommonGunIndex(gunId)
                     .map(gunIndex -> gunIndex.getType())
                     .orElse(null);
-            
         } catch (Exception e) {
             return null;
         }

@@ -1,5 +1,7 @@
 package com.xlxyvergil.taa.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.tacz.guns.entity.shooter.ShooterDataHolder;
 import com.tacz.guns.item.ModernKineticGunItem;
 import com.xlxyvergil.taa.context.ShooterContext;
@@ -8,43 +10,38 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * tickHeat 自身携带射击者，用它压入上下文，
- * 使内部（含 tickNormal / tickLocked）读取的热量相关数值自动带上玩家属性。
+ * tickHeat / inventoryTick 自带实体上下文，用 try/finally 建立作用域，
+ * 使内部热量读取自动带上玩家属性，且附属模组在内部取消或抛异常时也不会泄漏实体引用。
  */
 @Mixin(value = ModernKineticGunItem.class, remap = false)
 public class ModernKineticGunItemHeatMixin {
 
-    @Inject(method = "tickHeat", at = @At("HEAD"))
-    private void taa$heatPushShooter(ShooterDataHolder dataHolder, ItemStack gunItem,
-                                     LivingEntity shooter, CallbackInfo ci) {
+    @WrapMethod(method = "tickHeat")
+    private void taa$wrapTickHeat(ShooterDataHolder dataHolder, ItemStack gunItem, LivingEntity shooter,
+                                  Operation<Void> original) {
         ShooterContext.pushShooter(shooter);
-    }
-
-    @Inject(method = "tickHeat", at = @At("RETURN"))
-    private void taa$heatPopShooter(ShooterDataHolder dataHolder, ItemStack gunItem,
-                                    LivingEntity shooter, CallbackInfo ci) {
-        ShooterContext.popShooter();
+        try {
+            original.call(dataHolder, gunItem, shooter);
+        } finally {
+            ShooterContext.popShooter();
+        }
     }
 
     /**
-     * TACZ 1.2.0 新增的背包降温入口（{@code inventoryTick} → {@code GunHeatData#getInventoryCoolingPerTick}）。
-     * 该路径不经过 tickHeat，必须单独压上下文，否则 GunHeatDataMixin 里的散热倍率取不到玩家。
-     * 非生物容器压 null（倍率回落 1.0），客户端同样 HEAD/RETURN 成对。
+     * TaCZ 1.2.0 的背包降温入口（{@code inventoryTick} → {@code GunHeatData#getInventoryCoolingPerTick}）
+     * 不经过 tickHeat，单独建立作用域。非生物容器压 null（倍率回落 1.0）。
+     * require = 0 仅用于旧版本缺少该方法时不被阻断；已在依赖字节码中确认存在。
      */
-    @Inject(method = "inventoryTick", at = @At("HEAD"), require = 0)
-    private void taa$inventoryTickPushShooter(ItemStack stack, Level level, Entity entity,
-                                              int slot, boolean selected, CallbackInfo ci) {
+    @WrapMethod(method = "inventoryTick", require = 0)
+    private void taa$wrapInventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected,
+                                      Operation<Void> original) {
         ShooterContext.pushShooter(entity instanceof LivingEntity livingEntity ? livingEntity : null);
-    }
-
-    @Inject(method = "inventoryTick", at = @At("RETURN"), require = 0)
-    private void taa$inventoryTickPopShooter(ItemStack stack, Level level, Entity entity,
-                                             int slot, boolean selected, CallbackInfo ci) {
-        ShooterContext.popShooter();
+        try {
+            original.call(stack, level, entity, slot, selected);
+        } finally {
+            ShooterContext.popShooter();
+        }
     }
 }

@@ -1,32 +1,29 @@
 package com.xlxyvergil.taa.mixin.client;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.tacz.guns.client.animation.statemachine.GunAnimationStateContext;
 import com.xlxyvergil.taa.context.ShooterContext;
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * 枪械动画状态机读取弹匣上限时压入本地玩家。
- * <p>
- * {@code GunAnimationStateContext#getMaxAmmoCount()} 在客户端动画里读取容量，没有射击者上下文，
- * 这里在方法首尾压入/弹出本地玩家，让动画使用的容量与服务端换弹逻辑保持一致。
+ * 枪械动画状态机读取弹匣上限时提供本地玩家上下文，使其与服务端使用同一个有效容量链。
+ * try/finally 保证动画计算异常时上下文不会泄漏。
  */
 @OnlyIn(Dist.CLIENT)
 @Mixin(value = GunAnimationStateContext.class, remap = false)
 public class GunAnimationStateContextMixin {
 
-    @Inject(method = "getMaxAmmoCount", at = @At("HEAD"))
-    private void taa$pushAnimationShooter(CallbackInfoReturnable<Integer> cir) {
+    @WrapMethod(method = "getMaxAmmoCount")
+    private int taa$wrapGetMaxAmmoCount(Operation<Integer> original) {
         ShooterContext.pushShooter(Minecraft.getInstance().player);
-    }
-
-    @Inject(method = "getMaxAmmoCount", at = @At("RETURN"))
-    private void taa$popAnimationShooter(CallbackInfoReturnable<Integer> cir) {
-        ShooterContext.popShooter();
+        try {
+            return original.call();
+        } finally {
+            ShooterContext.popShooter();
+        }
     }
 }
