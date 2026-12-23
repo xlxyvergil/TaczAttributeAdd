@@ -1,4 +1,4 @@
-# 1.21.1 弹匣容量兼容修复（TAA 1.4.9 工作树）
+# 1.21.1 弹匣容量兼容修复（TAA 1.4.10 工作树）
 
 本轮只修改 NeoForge 1.21.1 TAA 工程，目标是让 TAA 自身的服务端装填、HUD、属性面板共用同一容量口径，并把外部模组对 TaCZ 容量 getter 的修正只消费一次。
 
@@ -49,7 +49,7 @@ TAA 不修复 GunsmithLib 自身的补弹问题，也不再注册任何针对 `M
 
 已执行：
 
-- `mc_gradle build`：`BUILD SUCCESSFUL`，产物 `build/libs/taa-1.4.9-1.21.1.jar`。
+- `mc_gradle build`：`BUILD SUCCESSFUL`，产物 `build/libs/taa-1.4.10-1.21.1.jar`。
 - 实际依赖 JAR 的 `javap -p -c -l` 核对上述方法、调用点与描述符。
 - 编译后 JAR 的 `javap -p -v` 核对 `WrapOperation` 目标 `getAmmoAmount()I` ordinal 0/1、`getExtendedMagAmmoAmount()[I`、HUD `format(D)`。
 - `text-check.mjs` 校验全部 19 个源码/资源改动文件及本说明：无 BOM、UTF-8、LF，0 处不合规。
