@@ -19,20 +19,19 @@
 `AmmoCapacityHelper` 新增：
 
 - `getEffectiveCapacity(ItemStack gunItem, GunData gunData, LivingEntity shooter)` / `getEffectiveCapacity(ItemStack, LivingEntity)`：显式 shooter + gunStack 的唯一有效容量入口。压入显式 shooter 后调用真实 TaCZ 容量 getter 一次，得到 `EXTERNAL(TAA(native))`。
-- `resolveExternalCapacity(ItemStack, GunData)`：穿透 TAA 自身修正，读取原生容量 + 外部模组返回值修正，不含 TAA 属性。
 - `applyNativeCapacity` / `applyNativeCapacityTable`：仅供 Mixin 在 TaCZ 原生取值点使用；扩容表返回克隆数组，逐项施加同一倍率，不原地改写 `GunData` 共享数组，重复查询不会累乘。
 
 顺序不依赖 Mixin priority：TAA 用 `@WrapOperation` 位于 `getAmmoCountWithAttachment` 方法体内部的原生取数点，外部 GunsmithLib / 附魔扩容等 `@ModifyReturnValue` 只包裹该方法的最终返回值；无论外部注入先应用还是后应用，结果结构上都是外部修正包在 TAA 属性结果之外。不保证与替换同一原生 `INVOKE` 的第三方 `@Redirect`（例如另一加载器上的 Arcana 类实现）自动兼容；本轮 NeoForge 实际依赖只核对了上述 GunsmithLib。
 
 KubeJS `PROPERTY_DISPLAY` 的 CLIENT 事件不再被新容量链调用；`KubeJSEventHelper.postAndGetDisplayValue` 也改为只在逻辑客户端线程投递，服务端线程直接返回原值。
 
-旧公共 API 保留且行为不变，并标记 `@Deprecated` 供迁移：
+旧公共兼容 API 已从 `AmmoCapacityHelper` 移除：
 
 - `resolveBaseCapacity`：旧的原生公式手算。
 - `applyCapacity(original, gunItem, shooter)`：旧的属性 + GunsmithLib + KubeJS 兼容链。
 - `computeFinalAmmoCapacity(...)`：旧的 GunsmithLib + KubeJS 兼容链。
 
-TAA 自身的容量 Mixin、HUD、面板不再调用旧三方法；TCCLib / TaczCurios 等自有项目后续应迁到 `getEffectiveCapacity`。
+TAA 自身的容量 Mixin、HUD、面板均已改用 `getEffectiveCapacity`；TCCLib / TaczCurios 等自有项目也必须迁到 `getEffectiveCapacity`，否则会因缺少旧方法而在运行时抛出 `NoSuchMethodError`。
 
 ## GunsmithLib 普通 magicReload
 

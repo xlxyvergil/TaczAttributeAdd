@@ -6,13 +6,11 @@ import com.tacz.guns.resource.pojo.data.gun.FeedType;
 import com.tacz.guns.resource.pojo.data.gun.GunData;
 import com.tacz.guns.util.AttachmentDataUtils;
 import com.xlxyvergil.taa.attribute.EntityAttributeRegistry;
-import com.xlxyvergil.taa.compat.kubejs.KubeJSEventHelper;
 import com.xlxyvergil.taa.context.PanelDrawScope;
 import com.xlxyvergil.taa.context.ShooterContext;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.fml.ModList;
 
 import javax.annotation.Nullable;
 
@@ -26,9 +24,7 @@ import javax.annotation.Nullable;
  * 即 {@code EXTERNAL(TAA(native))}，不依赖 Mixin 的优先级排序。
  * 新口径不会调用 CLIENT 的 KubeJS 显示事件。
  * <p>
- * 为了不破坏已有外部调用者（如旧 TCC/TCCLib），旧的
- * {@link #resolveBaseCapacity}/{@link #applyCapacity}/{@link #computeFinalAmmoCapacity}
- * 保留原有签名和旧兼容链语义，仅由外部遗留调用使用，TAA 自己的拦截与 UI 不再调用它们。
+ * 旧的容量兼容接口已移除；外部附属统一改用 {@link #getEffectiveCapacity}。
  */
 public class AmmoCapacityHelper {
 
@@ -44,7 +40,7 @@ public class AmmoCapacityHelper {
      */
     private static final ThreadLocal<int[]> RAW_BASE_READ_DEPTH = ThreadLocal.withInitial(() -> new int[1]);
 
-    public static boolean shouldSkipCapacityModifier(ItemStack gunItem) {
+    private static boolean shouldSkipCapacityModifier(ItemStack gunItem) {
         if (gunItem == null || gunItem.isEmpty()) {
             return false;
         }
@@ -152,7 +148,7 @@ public class AmmoCapacityHelper {
      * 读取“原生容量 + 其他模组对 TaCZ getter 的返回值修正”，不应用 TAA 属性、不调用 KubeJS。
      * 穿透标记只关闭 TAA 自己的原生取值修正；GunsmithLib、附魔扩容等 @ModifyReturnValue 仍执行一次。
      */
-    public static int resolveExternalCapacity(ItemStack gunItem, GunData gunData) {
+    private static int resolveExternalCapacity(ItemStack gunItem, GunData gunData) {
         if (gunItem == null || gunItem.isEmpty() || gunData == null) {
             return 0;
         }
@@ -208,88 +204,11 @@ public class AmmoCapacityHelper {
         return getEffectiveCapacity(gunItem, gunData, shooter);
     }
 
-    // ==================== 旧公共 API（保留给外部遗留调用） ====================
-
-    /**
-     * 旧的 TaCZ 原生基础容量公式（含扩容弹匣）。保留给外部遗留调用者；
-     * TAA 新口径不再使用此手算路径，以避免绕过其他模组对 TaCZ getter 的修正。
-     *
-     * @deprecated 新代码请使用 {@link #getEffectiveCapacity(ItemStack, GunData, LivingEntity)}
-     *             或仅需外部 getter 修正时使用 {@link #resolveExternalCapacity(ItemStack, GunData)}。
-     */
-    @Deprecated
-    public static int resolveBaseCapacity(ItemStack gunItem, GunData gunData) {
-        int[] extendedMagAmmoAmount = gunData.getExtendedMagAmmoAmount();
-        if (extendedMagAmmoAmount == null) {
-            return gunData.getAmmoAmount();
-        }
-        int level = AttachmentDataUtils.getMagExtendLevel(gunItem, gunData);
-        if (level <= 0 || level > extendedMagAmmoAmount.length) {
-            return gunData.getAmmoAmount();
-        }
-        return extendedMagAmmoAmount[level - 1];
-    }
-
     /** 基础容量 × 玩家弹匣容量属性（默认 1.0，无加成），结果不小于 1。 */
-    public static int applyMagazineAttribute(int base, @Nullable LivingEntity shooter) {
+    private static int applyMagazineAttribute(int base, @Nullable LivingEntity shooter) {
         double factor = EntityAttributeHelper.getAttributeValue(
                 shooter, EntityAttributeRegistry.MAGAZINE_CAPACITY.get(), 1.0D);
         int result = (int) Math.round(base * factor);
-        return Math.max(result, 1);
-    }
-
-    /**
-     * 旧公共兼容入口：以传入的 original 为原生基数，套用玩家属性及 GunsmithLib / KubeJS 兼容链。
-     * 保留旧行为供外部 TCC/TCCLib 等遗留调用；TAA 自身的服务端、HUD、面板已不再调用。
-     *
-     * @deprecated 新代码请使用显式 shooter + gunStack 的
-     *             {@link #getEffectiveCapacity(ItemStack, GunData, LivingEntity)}。
-     */
-    @Deprecated
-    public static int applyCapacity(int original, ItemStack gunItem, @Nullable LivingEntity shooter) {
-        if (shooter == null || shouldSkipCapacityModifier(gunItem) || PanelDrawScope.isComputing()) {
-            return original;
-        }
-        PanelDrawScope.beginCompute();
-        try {
-            int base = applyMagazineAttribute(original, shooter);
-            return computeFinalAmmoCapacity(base, gunItem, shooter, original, 0);
-        } finally {
-            PanelDrawScope.endCompute();
-        }
-    }
-
-    /**
-     * 旧公共兼容入口：在给定基数上依次应用 GunsmithLib 与 KubeJS 兼容链。
-     * 保留旧行为供外部遗留调用者；TAA 新口径通过 TaCZ getter 消费外部修正，不调用本方法。
-     *
-     * @deprecated 新代码请使用 {@link #getEffectiveCapacity(ItemStack, GunData, LivingEntity)}。
-     */
-    @Deprecated
-    public static int computeFinalAmmoCapacity(
-            int baseValue,
-            ItemStack gunItem,
-            @Nullable LivingEntity shooter,
-            int originalValue,
-            int barrelBulletAmount
-    ) {
-        int result = baseValue + barrelBulletAmount;
-
-        // 背包直读型跳过所有容量修改
-        if (shouldSkipCapacityModifier(gunItem)) {
-            return Math.max(result, 1);
-        }
-
-        // 1. GunsmithLib 兼容（旧 API 语义）
-        result = GunsmithLibHelper.getAmmoCapacity(gunItem, result);
-
-        // 2. KubeJS 兼容（仅在 KubeJS 加载且有射击者时触发；helper 内部只在逻辑客户端投递）
-        if (shooter != null && ModList.get().isLoaded("kubejs")) {
-            result = Math.max((int) KubeJSEventHelper.postAndGetDisplayValue(
-                    shooter, gunItem, "AMMO_CAPACITY", result, Math.max(originalValue, 1)
-            ), 0);
-        }
-
         return Math.max(result, 1);
     }
 
