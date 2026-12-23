@@ -9,10 +9,8 @@
   - `ModernKineticGunScriptAPI` 的 `shootOnce`、`handleShootHeat`、`getHeatMax`、`getOverheatTime`、`getCoolingDelay`、`calcHeatReduction`、`getNeededAmmoAmount`、`getMaxAmmoCount`、`putAmmoInMagazine` 均为可 `@WrapMethod` 的实例方法。
   - `ModernKineticGunItem` 的 `startReload`、`tickReload`、`tickHeat`、`inventoryTick`、`melee`；`AbstractGunItem` 的 `canReload`、`dropAllAmmo`；`GunData.getShootInterval` 均存在且签名与原注入器一致。
   - `GunHudOverlay` 1.2.0 的缓存方法是四参 `handleCacheCount(LocalPlayer, ItemStack, GunData, IGun)V`；`render` 内只有一个 `DecimalFormat.format(D)` 调用（百分比分支），普通模式是 `format(J)`。
-- GunsmithLib：`curse.maven:gunsmith-lib-1264058:8633626`（compileOnly）。
-  - `mod/chloeprime/gunsmithlib/common/internal/MagicReloadImpl.class` 中存在 `magicReload(LivingEntity, ItemStack, int, boolean)I`。
-  - 普通分支（`allowOverflow == false`）先调用 `AttachmentDataUtils.getAmmoCountWithAttachment` 截断需求，再调用 `extractAmmo`；overflow 分支直接使用传入数量，不读容量 getter。
-  - 该 JAR 的 `MixinAttachmentDataUtils` 用 `@ModifyReturnValue` 修正容量 getter 返回值。实际 JAR 的 HUD mixin 仍引用旧版五参 `handleCacheCount`，因此本项目不假设它在官方 1.2.0 上生效，也不对它写入。
+- GunsmithLib：`curse.maven:gunsmith-lib-1264058:8633626`（compileOnly，仅用于 TAA 自身面板的属性兼容）。
+  - TAA 不接管 GunsmithLib 的补弹逻辑，也不为它的补弹提供上下文适配；它自己如何读取 TaCZ 弹匣数据由 GunsmithLib 负责。
 
 ## 新口径与公共 API
 
@@ -33,9 +31,9 @@ KubeJS `PROPERTY_DISPLAY` 的 CLIENT 事件不再被新容量链调用；`KubeJS
 
 TAA 自身的容量 Mixin、HUD、面板均已改用 `getEffectiveCapacity`；TCCLib / TaczCurios 等自有项目也必须迁到 `getEffectiveCapacity`，否则会因缺少旧方法而在运行时抛出 `NoSuchMethodError`。
 
-## GunsmithLib 普通 magicReload
+## GunsmithLib 边界
 
-新增独立可选配置 `taa.gunsmithlib.mixins.json`（`required: false`），由 `GunsmithLibMixinPlugin` 在 Mixin 配置阶段用 `LoadingModList` 判断 `gunsmithlib` 是否存在，不加载目标类或客户端类。存在时 `MagicReloadMixin` 对已核实签名的 boolean overload 使用 `@WrapMethod + try/finally` 压入显式 shooter，使普通分支读取到 TAA 有效容量并在扣备弹前截断；`require = 0` 让未来签名变化退化为不施加该适配而非硬崩。显式 `ALLOW_OVERFLOW`、varargs overflow 计算、dummy/能力供弹与闭膛逻辑均未重写。
+TAA 不修复 GunsmithLib 自身的补弹问题，也不再注册任何针对 `MagicReloadImpl` 的 Mixin、插件或可选配置。GunsmithLib 直接调用 `getAmmoCountWithAttachment` 时若不提供 TAA 所需上下文，导致它按自己的口径补弹或超过 TAA 属性上限，属于 GunsmithLib 侧的兼容问题，应由 GunsmithLib 自己读取正确的 TaCZ 弹匣数据。TAA 不对通用 `setCurrentAmmoCount` 做无条件钳制，避免干扰其他模组的合法写入。
 
 ## HUD 与 Z 面板
 
@@ -52,13 +50,13 @@ TAA 自身的容量 Mixin、HUD、面板均已改用 `getEffectiveCapacity`；TC
 已执行：
 
 - `mc_gradle build`：`BUILD SUCCESSFUL`，产物 `build/libs/taa-1.4.9-1.21.1.jar`。
-- 实际依赖 JAR 的 `javap -p -c -l` 核对上述方法、调用点、描述符与 GunsmithLib Mixin 目标。
-- 编译后 JAR 的 `javap -p -v` 核对 `WrapOperation` 目标 `getAmmoAmount()I` ordinal 0/1、`getExtendedMagAmmoAmount()[I`、HUD `format(D)` 及可选配置内容。
+- 实际依赖 JAR 的 `javap -p -c -l` 核对上述方法、调用点与描述符。
+- 编译后 JAR 的 `javap -p -v` 核对 `WrapOperation` 目标 `getAmmoAmount()I` ordinal 0/1、`getExtendedMagAmmoAmount()[I`、HUD `format(D)`。
 - `text-check.mjs` 校验全部 19 个源码/资源改动文件及本说明：无 BOM、UTF-8、LF，0 处不合规。
 
 未执行（需下一轮实机/专用服务端验证）：
 
 - 未启动游戏，因此尚未在运行时观察 Mixin 实际应用日志与游戏内 UI；编译成功不等于已完成 Mixin 运行时织入验证。
-- 未实测 GunsmithLib 存在/缺席两条启动路径、显式 overflow、极端属性与真实超装的实机行为。
-- 其他直属 `getAmmoCountWithAttachment` 但不带 shooter 上下文且未接入 TAA/适配器的第三方补弹仍可能绕过上限；本轮只覆盖 TAA 正常路径与 GunsmithLib 普通 magicReload。
+- 未实测 GunsmithLib 存在/缺席两条启动路径、显式超装、极端属性与真实超装的实机行为。
+- GunsmithLib 的 `magicReload` 以及其他直属 `getAmmoCountWithAttachment`、不带 shooter 上下文的第三方补弹可能绕过 TAA 上限；TAA 只保证自身正常换弹路径与 UI 口径，不替外部模组补上下文。
 - 未改 CK、TaczCurios、TCCLib 或其他工程。
