@@ -2,6 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.xlxyvergil.taa.mixin",
+  "plugin": "com.xlxyvergil.taa.mixin.TaaMixinPlugin",
   "refmap": "taa.refmap.json",
   "compatibilityLevel": "JAVA_17",
   "priority": 1000,
@@ -24,6 +25,7 @@
   "mixins": [
     "AbstractGunItemMixin",
     "AttachmentDataUtilsMixin",
+    "AttachmentDataFallbackMixin",
     "AttachmentPropertyManagerMixin",
     "AttachmentPropertyManagerRegisterMixin",
     "GunDataContextMixin",
@@ -31,6 +33,7 @@
     "GunHeatDataMixin",
     "GunMeleeDataMixin",
     "GunReloadTimeMixin",
+    "GunsmithLibMagicReloadMixin",
     "MeleeDataMixin",
     "ModernKineticGunItemDefaultReloadMixin",
     "ModernKineticGunItemHeatMixin",

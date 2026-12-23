@@ -1,5 +1,7 @@
 package com.xlxyvergil.taa.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.tacz.guns.api.entity.ReloadState;
 import com.tacz.guns.entity.shooter.ShooterDataHolder;
 import com.tacz.guns.item.ModernKineticGunItem;
@@ -7,38 +9,27 @@ import com.xlxyvergil.taa.context.ShooterContext;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * startReload / tickReload 自身携带射击者，用它压入上下文，
- * 使换弹流程中读取的换弹时间与弹匣容量自动带上玩家属性。
+ * startReload / tickReload 自身携带射击者：用 try/finally 作用域为换弹流程提供玩家属性上下文，
+ * 即使换弹脚本或附属注入中途取消/抛异常也不会把射击者留在栈上。
  */
 @Mixin(value = ModernKineticGunItem.class, remap = false)
 public class ModernKineticGunItemMixin {
 
-    @Inject(method = "startReload", at = @At("HEAD"))
-    private void taa$startReloadHead(ShooterDataHolder dataHolder, ItemStack gunItem, LivingEntity shooter,
-                                     CallbackInfoReturnable<Boolean> cir) {
-        ShooterContext.pushShooter(shooter);
+    @WrapMethod(method = "startReload")
+    private boolean taa$startReload(ShooterDataHolder dataHolder, ItemStack gunItem, LivingEntity shooter,
+                                    Operation<Boolean> original) {
+        try (ShooterContext.Scope ignored = ShooterContext.open(shooter)) {
+            return original.call(dataHolder, gunItem, shooter);
+        }
     }
 
-    @Inject(method = "startReload", at = @At("RETURN"))
-    private void taa$startReloadReturn(ShooterDataHolder dataHolder, ItemStack gunItem, LivingEntity shooter,
-                                       CallbackInfoReturnable<Boolean> cir) {
-        ShooterContext.popShooter();
-    }
-
-    @Inject(method = "tickReload", at = @At("HEAD"))
-    private void taa$tickReloadHead(ShooterDataHolder dataHolder, ItemStack gunItem, LivingEntity shooter,
-                                    CallbackInfoReturnable<ReloadState> cir) {
-        ShooterContext.pushShooter(shooter);
-    }
-
-    @Inject(method = "tickReload", at = @At("RETURN"))
-    private void taa$tickReloadReturn(ShooterDataHolder dataHolder, ItemStack gunItem, LivingEntity shooter,
-                                      CallbackInfoReturnable<ReloadState> cir) {
-        ShooterContext.popShooter();
+    @WrapMethod(method = "tickReload")
+    private ReloadState taa$tickReload(ShooterDataHolder dataHolder, ItemStack gunItem, LivingEntity shooter,
+                                       Operation<ReloadState> original) {
+        try (ShooterContext.Scope ignored = ShooterContext.open(shooter)) {
+            return original.call(dataHolder, gunItem, shooter);
+        }
     }
 }

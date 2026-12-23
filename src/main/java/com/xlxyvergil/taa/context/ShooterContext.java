@@ -2,15 +2,17 @@ package com.xlxyvergil.taa.context;
 
 import net.minecraft.world.entity.LivingEntity;
 
+import javax.annotation.Nullable;
 import java.util.LinkedList;
 
 /**
  * 存储当前线程射击者实体的上下文。
  * 使用栈结构，支持嵌套压入/弹出，保证内层流程结束后能恢复外层的射击者。
- * 所有入口必须成对调用 {@link #pushShooter}/{@link #popShooter}，避免上下文泄漏。
+ * 新代码优先使用 {@link #open(LivingEntity)} 配 try-with-resources，保证异常路径也弹栈；
+ * 旧的 {@link #pushShooter}/{@link #popShooter} 保留用于兼容。
  *
  * <p>TACZ 的枪械数值大多是无参 getter（GunData、HeatData、MeleeData 等），拿不到射击者。
- * 本项目就在这些取值方法的 mixin 里，取值前压入射击者、取值后弹出，
+ * 本项目就在这些取值方法的 mixin 里，用受控作用域压入射击者、用 finally 弹出，
  * 属性计算链路上再通过 {@link #getShooter()} 取回，从而按玩家属性修正数值。
  */
 public class ShooterContext {
@@ -53,5 +55,29 @@ public class ShooterContext {
     public static LivingEntity getShooter() {
         LinkedList<LivingEntity> stack = STACK.get();
         return stack.isEmpty() ? null : stack.peekLast();
+    }
+
+    /**
+     * 为一次调用打开作用域，配合 try-with-resources 使用，保证异常/取消路径也会弹栈。
+     * Scope 只代表当前同步调用，不要跨调用保存。
+     */
+    public static Scope open(@Nullable LivingEntity shooter) {
+        pushShooter(shooter);
+        return new Scope();
+    }
+
+    public static final class Scope implements AutoCloseable {
+        private boolean closed;
+
+        private Scope() {
+        }
+
+        @Override
+        public void close() {
+            if (!this.closed) {
+                this.closed = true;
+                popShooter();
+            }
+        }
     }
 }

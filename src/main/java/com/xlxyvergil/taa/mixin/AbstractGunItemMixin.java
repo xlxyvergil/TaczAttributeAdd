@@ -1,40 +1,32 @@
 package com.xlxyvergil.taa.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.tacz.guns.api.item.gun.AbstractGunItem;
 import com.xlxyvergil.taa.context.ShooterContext;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * canReload / dropAllAmmo 自身携带射击者，用它压入上下文，
- * 使其中读取的弹匣容量自动带上玩家属性。
+ * canReload / dropAllAmmo 自身携带射击者：用 try/finally 作用域让容量读取带上玩家属性，
+ * 即使原方法被附属取消或抛异常，也一定弹出本次上下文。
  */
 @Mixin(value = AbstractGunItem.class, remap = false)
 public class AbstractGunItemMixin {
 
-    @Inject(method = "canReload", at = @At("HEAD"))
-    private void taa$canReloadHead(LivingEntity shooter, ItemStack gunItem, CallbackInfoReturnable<Boolean> cir) {
-        ShooterContext.pushShooter(shooter);
+    @WrapMethod(method = "canReload")
+    private boolean taa$canReload(LivingEntity shooter, ItemStack gunItem, Operation<Boolean> original) {
+        try (ShooterContext.Scope ignored = ShooterContext.open(shooter)) {
+            return original.call(shooter, gunItem);
+        }
     }
 
-    @Inject(method = "canReload", at = @At("RETURN"))
-    private void taa$canReloadReturn(LivingEntity shooter, ItemStack gunItem, CallbackInfoReturnable<Boolean> cir) {
-        ShooterContext.popShooter();
-    }
-
-    @Inject(method = "dropAllAmmo", at = @At("HEAD"))
-    private void taa$dropAllAmmoHead(Player player, ItemStack gunItem, CallbackInfo ci) {
-        ShooterContext.pushShooter(player);
-    }
-
-    @Inject(method = "dropAllAmmo", at = @At("RETURN"))
-    private void taa$dropAllAmmoReturn(Player player, ItemStack gunItem, CallbackInfo ci) {
-        ShooterContext.popShooter();
+    @WrapMethod(method = "dropAllAmmo")
+    private void taa$dropAllAmmo(Player player, ItemStack gunItem, Operation<Void> original) {
+        try (ShooterContext.Scope ignored = ShooterContext.open(player)) {
+            original.call(player, gunItem);
+        }
     }
 }

@@ -1,45 +1,48 @@
 package com.xlxyvergil.taa.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.tacz.guns.client.tooltip.ClientGunTooltip;
+import com.tacz.guns.resource.pojo.data.gun.GunData;
+import com.tacz.guns.resource.index.CommonGunIndex;
+import com.xlxyvergil.taa.context.ShooterContext;
+import com.xlxyvergil.taa.util.EntityAttributeHelper;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.api.distmarker.OnlyIn;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.tacz.guns.client.tooltip.ClientGunTooltip;
-import com.tacz.guns.resource.index.CommonGunIndex;
-import com.xlxyvergil.taa.context.ShooterContext;
-import com.xlxyvergil.taa.util.EntityAttributeHelper;
-
-import net.minecraft.client.Minecraft;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 
 /**
- * 枪械 tooltip 展示修正。弹匣容量与当前弹药均不再在此处处理：
- * 容量由 {@code AttachmentDataUtils#getAmmoCountWithAttachment} 上的全局拦截统一应用。
- * 这里只负责在 tooltip 读取期间压入本地玩家上下文，让没有射击者的客户端读取也能吃到属性。
+ * 枪械 tooltip 展示修正。
+ * <p>
+ * 容量读取直接改调用点：用显式 gun 栈 + 本地玩家取统一有效容量，不在 getText 首尾压栈，
+ * 也不依赖全局 getter 拦截的优先级。当前弹药数仍由 TaCZ 管理，并在其上叠加膛内弹。
  */
 @Mixin(value = ClientGunTooltip.class, remap = false)
 @OnlyIn(Dist.CLIENT)
 public class ClientGunTooltipMixin {
 
     /**
-     * tooltip 读取弹匣容量时压入本地玩家。
-     * <p>
-     * TACZ 的 tooltip 只展示本地玩家的枪，被包装的 {@code getAmmoCountWithAttachment} 拿不到射击者，
-     * 这里在 {@code getText} 首尾压入/弹出本地玩家，供公共拦截点按属性计算容量。
+     * 包裹 tooltip 里的容量 getter 调用：显式提供本地玩家作用域后只调用 original 一次，
+     * 原生取值点应用 TAA 属性，外部修饰也只执行一次（不再先跑一次原 getter 再重算）。
      */
-    @Inject(method = "getText", at = @At("HEAD"))
-    private void taa$pushTooltipShooter(CallbackInfo ci) {
-        ShooterContext.pushShooter(Minecraft.getInstance().player);
-    }
-
-    @Inject(method = "getText", at = @At("RETURN"))
-    private void taa$popTooltipShooter(CallbackInfo ci) {
-        ShooterContext.popShooter();
+    @WrapOperation(
+            method = "getText",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/tacz/guns/util/AttachmentDataUtils;getAmmoCountWithAttachment(Lnet/minecraft/world/item/ItemStack;Lcom/tacz/guns/resource/pojo/data/gun/GunData;)I"
+            ),
+            remap = false
+    )
+    private int taa$tooltipCapacity(ItemStack gunItem, GunData gunData, Operation<Integer> original) {
+        try (ShooterContext.Scope ignored = ShooterContext.open(Minecraft.getInstance().player)) {
+            return original.call(gunItem, gunData);
+        }
     }
 
     /**
@@ -47,9 +50,9 @@ public class ClientGunTooltipMixin {
      * 重算 tooltip 中的伤害值，使 tooltip 与面板（PropertyCalculator.calculateDamage）保持一致。
      */
     @ModifyExpressionValue(
-        method = "getText",
-        at = @At(value = "INVOKE", target = "Lcom/tacz/guns/util/AttachmentDataUtils;getDamageWithAttachment(Lnet/minecraft/world/item/ItemStack;Lcom/tacz/guns/resource/pojo/data/gun/GunData;)D"),
-        require = 0
+            method = "getText",
+            at = @At(value = "INVOKE", target = "Lcom/tacz/guns/util/AttachmentDataUtils;getDamageWithAttachment(Lnet/minecraft/world/item/ItemStack;Lcom/tacz/guns/resource/pojo/data/gun/GunData;)D"),
+            require = 0
     )
     private double modifyGunDamageDisplay(double original) {
         Minecraft mc = Minecraft.getInstance();
@@ -68,5 +71,7 @@ public class ClientGunTooltipMixin {
         return original * multiplier;
     }
 
-    @Shadow @Final private CommonGunIndex gunIndex;
+    @Shadow
+    @Final
+    private CommonGunIndex gunIndex;
 }

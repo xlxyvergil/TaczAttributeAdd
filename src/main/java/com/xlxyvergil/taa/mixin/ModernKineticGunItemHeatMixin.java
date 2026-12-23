@@ -1,5 +1,7 @@
 package com.xlxyvergil.taa.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.tacz.guns.entity.shooter.ShooterDataHolder;
 import com.tacz.guns.item.ModernKineticGunItem;
 import com.xlxyvergil.taa.context.ShooterContext;
@@ -8,46 +10,33 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * tickHeat 自身携带射击者，用它压入上下文，
- * 使内部（含 tickNormal / tickLocked）读取的热量相关数值自动带上玩家属性。
+ * tickHeat / inventoryTick 自身携带或可推导持有实体：用 try/finally 作用域让内部热量读取
+ * 带上正确的玩家属性，异常时也不会遗留射击者上下文。
  */
 @Mixin(value = ModernKineticGunItem.class, remap = false)
 public class ModernKineticGunItemHeatMixin {
 
-    @Inject(method = "tickHeat", at = @At("HEAD"))
-    private void taa$heatPushShooter(ShooterDataHolder dataHolder, ItemStack gunItem,
-                                     LivingEntity shooter, CallbackInfo ci) {
-        ShooterContext.pushShooter(shooter);
+    @WrapMethod(method = "tickHeat")
+    private void taa$tickHeat(ShooterDataHolder dataHolder, ItemStack gunItem, LivingEntity shooter,
+                              Operation<Void> original) {
+        try (ShooterContext.Scope ignored = ShooterContext.open(shooter)) {
+            original.call(dataHolder, gunItem, shooter);
+        }
     }
 
-    @Inject(method = "tickHeat", at = @At("RETURN"))
-    private void taa$heatPopShooter(ShooterDataHolder dataHolder, ItemStack gunItem,
-                                    LivingEntity shooter, CallbackInfo ci) {
-        ShooterContext.popShooter();
-    }
-
-    /*
-     * TACZ 1.2.0 的 ModernKineticGunItem.inventoryTick 实现了「枪收起后在背包里逐 tick 散热」，
-     * 它内部读取 GunHeatData.getInventoryCoolingPerTick()，但不携带射击者上下文。
-     * 这里为该调用压入「物品所在实体」作为射击者，使 GunHeatDataMixin 里的
-     * 散热倍率能被正确取到；非生物容器（箱子/展示框等）压入 null，倍率回落 1.0。
-     * 旧版本若没有该覆写或该字段，require = 0 会让这两处注入静默跳过。
+    /**
+     * TACZ 1.2.0 的 inventoryTick 实现枪收起后的背包逐 tick 散热，内部读取
+     * {@code GunHeatData.getInventoryCoolingPerTick()} 但不带 shooter。这里显式传入物品所在实体；
+     * 非生物容器传 null（散热倍率回落 1.0）。旧版本无该覆写时 require = 0 让整个包装跳过。
      */
-
-    @Inject(method = "inventoryTick", at = @At("HEAD"), require = 0)
-    private void taa$inventoryTickPushShooter(ItemStack stack, Level level, Entity entity,
-                                              int slot, boolean selected, CallbackInfo ci) {
-        ShooterContext.pushShooter(entity instanceof LivingEntity livingEntity ? livingEntity : null);
-    }
-
-    @Inject(method = "inventoryTick", at = @At("RETURN"), require = 0)
-    private void taa$inventoryTickPopShooter(ItemStack stack, Level level, Entity entity,
-                                             int slot, boolean selected, CallbackInfo ci) {
-        ShooterContext.popShooter();
+    @WrapMethod(method = "inventoryTick", require = 0)
+    private void taa$inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected,
+                                   Operation<Void> original) {
+        LivingEntity holder = entity instanceof LivingEntity livingEntity ? livingEntity : null;
+        try (ShooterContext.Scope ignored = ShooterContext.open(holder)) {
+            original.call(stack, level, entity, slot, selected);
+        }
     }
 }
