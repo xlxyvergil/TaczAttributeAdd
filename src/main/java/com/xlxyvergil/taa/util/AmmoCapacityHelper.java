@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * {@code EXTERNAL(TAA(native))}。GunsmithLib、KuvaLich 等外部附属仍由它们自己对
  * {@code getAmmoCountWithAttachment} 返回值的修饰生效，顺序由调用结构固定，不依赖 Mixin priority。
  * <p>
- * {@link #getEffectiveCapacity} 是服务端装填、HUD、tooltip、动画、Z 面板与 GunsmithLib 补弹共用的
+ * {@link #getEffectiveCapacity} 是服务端装填、HUD、tooltip、动画、Z 面板共用的
  * 显式 shooter + gunStack 入口；不再手动重算 GunsmithLib/KuvaLich，不触发仅客户端的 KubeJS。
  * 旧的容量兼容接口已移除；外部附属统一改用 {@link #getEffectiveCapacity}。
  */

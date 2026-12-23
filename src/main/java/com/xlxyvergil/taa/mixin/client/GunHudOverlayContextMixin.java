@@ -69,8 +69,8 @@ public class GunHudOverlayContextMixin {
      * 在 TaCZ 格式化文字之前刷新它自己的容量/备弹缓存；切换主手枪械时强制失效。
      */
     @Inject(method = "render", at = @At("HEAD"))
-    private static void taa$refreshHudCache(ForgeGui gui, GuiGraphics graphics, float partialTick,
-                                            int width, int height, CallbackInfo ci) {
+    private void taa$refreshHudCache(ForgeGui gui, GuiGraphics graphics, float partialTick,
+                                     int width, int height, CallbackInfo ci) {
         if (!RenderConfig.GUN_HUD_ENABLE.get()) {
             return;
         }
@@ -128,8 +128,8 @@ public class GunHudOverlayContextMixin {
             at = @At(value = "INVOKE", target = "Ljava/text/DecimalFormat;format(D)Ljava/lang/String;"),
             remap = false
     )
-    private static String taa$formatAmmoPercent(DecimalFormat formatter, double originalRatio,
-                                                Operation<String> original) {
+    private String taa$formatAmmoPercent(DecimalFormat formatter, double originalRatio,
+                                         Operation<String> original) {
         LocalPlayer player = Minecraft.getInstance().player;
         if (player == null) {
             return original.call(formatter, originalRatio);
