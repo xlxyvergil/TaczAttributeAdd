@@ -6,13 +6,11 @@ import com.tacz.guns.resource.pojo.data.gun.FeedType;
 import com.tacz.guns.resource.pojo.data.gun.GunData;
 import com.tacz.guns.util.AttachmentDataUtils;
 import com.xlxyvergil.taa.attribute.EntityAttributeRegistry;
-import com.xlxyvergil.taa.compat.kubejs.KubeJSEventHelper;
 import com.xlxyvergil.taa.context.PanelDrawScope;
 import com.xlxyvergil.taa.context.ShooterContext;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.fml.ModList;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -28,8 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>
  * {@link #getEffectiveCapacity} 是服务端装填、HUD、tooltip、动画、Z 面板与 GunsmithLib 补弹共用的
  * 显式 shooter + gunStack 入口；不再手动重算 GunsmithLib/KuvaLich，不触发仅客户端的 KubeJS。
- * 已发布的旧 {@link #applyCapacity}/{@link #computeFinalAmmoCapacity} 保留给外部附属编译兼容，
- * 内部新链路不调用它们。
+ * 旧的容量兼容接口已移除；外部附属统一改用 {@link #getEffectiveCapacity}。
  */
 public class AmmoCapacityHelper {
 
@@ -62,7 +59,7 @@ public class AmmoCapacityHelper {
     /**
      * 判断该枪是否应跳过容量修改。背包直读型（INVENTORY）容量没有意义，保持原值。
      */
-    public static boolean shouldSkipCapacityModifier(ItemStack gunItem) {
+    private static boolean shouldSkipCapacityModifier(ItemStack gunItem) {
         IGun iGun = IGun.getIGunOrNull(gunItem);
         if (iGun == null) {
             return false;
@@ -79,23 +76,8 @@ public class AmmoCapacityHelper {
         return reloadData != null && reloadData.getType() == FeedType.INVENTORY;
     }
 
-    /**
-     * TaCZ 枪包原生容量（含扩容弹匣），不含玩家属性、外部兼容链或脚本。保留旧公开 API。
-     */
-    public static int resolveBaseCapacity(ItemStack gunItem, GunData gunData) {
-        int[] extendedMagAmmoAmount = gunData.getExtendedMagAmmoAmount();
-        if (extendedMagAmmoAmount == null) {
-            return gunData.getAmmoAmount();
-        }
-        int level = AttachmentDataUtils.getMagExtendLevel(gunItem, gunData);
-        if (level <= 0 || level > extendedMagAmmoAmount.length) {
-            return gunData.getAmmoAmount();
-        }
-        return extendedMagAmmoAmount[level - 1];
-    }
-
     /** 基础容量 × 玩家弹匣容量属性（默认 1.0），四舍五入且不小于 1。 */
-    public static int applyMagazineAttribute(int base, @Nullable LivingEntity shooter) {
+    private static int applyMagazineAttribute(int base, @Nullable LivingEntity shooter) {
         double factor = EntityAttributeHelper.getAttributeValue(
                 shooter, EntityAttributeRegistry.MAGAZINE_CAPACITY.get(), 1.0D);
         int result = (int) Math.round(base * factor);
@@ -199,53 +181,6 @@ public class AmmoCapacityHelper {
                 .map(index -> index.getGunData())
                 .orElse(null);
         return getEffectiveCapacity(gunItem, gunData, shooter);
-    }
-
-    /**
-     * 旧公开兼容入口：在给定基数上依次应用玩家属性、GunsmithLib、KuvaLich、KubeJS。
-     * 行为保持不变，供已编译的外部附属使用；本模组内部新链路不调用。
-     * 传入已经过外部 getter 修饰或 TAA 属性的值会重复计算，新代码请改用
-     * {@link #getEffectiveCapacity(ItemStack, LivingEntity)}。
-     */
-    public static int applyCapacity(int original, ItemStack gunItem, @Nullable LivingEntity shooter) {
-        if (shooter == null || shouldSkipCapacityModifier(gunItem) || PanelDrawScope.isComputing()) {
-            return original;
-        }
-        PanelDrawScope.beginCompute();
-        try {
-            int base = applyMagazineAttribute(original, shooter);
-            return computeFinalAmmoCapacity(base, gunItem, shooter, original, 0);
-        } finally {
-            PanelDrawScope.endCompute();
-        }
-    }
-
-    /**
-     * 旧公开兼容入口：在调用方给定的基数上补算 GunsmithLib → KuvaLich → KubeJS。
-     * 行为保持不变（现有 TaczCurios/TCCLib 等依赖此步骤），内部新链路不再调用，也不触发该事件。
-     */
-    public static int computeFinalAmmoCapacity(
-            int baseValue,
-            ItemStack gunItem,
-            @Nullable LivingEntity shooter,
-            int originalValue,
-            int barrelBulletAmount
-    ) {
-        int result = baseValue + barrelBulletAmount;
-        if (shouldSkipCapacityModifier(gunItem)) {
-            return Math.max(result, 1);
-        }
-        result = GunsmithLibHelper.getAmmoCapacity(gunItem, result);
-        float kuvaMagazineMod = KuvaLichIntegrationHelper.getMagazineSizeMod(gunItem);
-        if (kuvaMagazineMod != 0) {
-            result = (int) (result * (1 + kuvaMagazineMod));
-        }
-        if (shooter != null && ModList.get().isLoaded("kubejs")) {
-            result = Math.max((int) KubeJSEventHelper.postAndGetDisplayValue(
-                    shooter, gunItem, "AMMO_CAPACITY", result, Math.max(originalValue, 1)
-            ), 0);
-        }
-        return Math.max(result, 1);
     }
 
     /**
