@@ -65,8 +65,8 @@ public class BulletCountModifier implements IAttachmentModifier<Modifier, Intege
     public void eval(List<Modifier> modifiers, CacheValue<Integer> cache) {
         // 与 TACZ 原生 Modifier 同款：拿缓存里的基准值走一遍通用倍率计算
         double eval = AttachmentPropertyManager.eval(modifiers, cache.getValue());
-        // 弹丸数是整数，四舍五入后再写回缓存
-        cache.setValue((int) Math.round(eval));
+        // 弹丸数是整数，四舍五入后再写回缓存；至少保留 1 颗，缓存里不允许出现 0 或负数
+        cache.setValue(Math.max((int) Math.round(eval), 1));
     }
 
     /**
