@@ -240,6 +240,29 @@ public class PropertyCalculator {
         );
     }
     
+    /**
+     * 弹头数量对伤害的倍率下限：不低于「1 颗弹头」对应的倍率 {@code 1 / 基础弹头数}。
+     * <p>
+     * TACZ 的伤害表是「单发总伤害」：开火时 {@code EntityKineticBullet#applyShotgunDamageSpread}
+     * 会把它平均分给每一颗弹头（{@code damageModifier = 1 / 弹头数}），所以这里乘上弹头数量倍率后，
+     * 单颗伤害不随弹头数变化、总伤害与弹头数成正比。弹头数有「至少 1 颗」的硬下限
+     * （见 {@link #calculateBulletCount}），倍率再低也只能落到 1 颗，伤害倍率同样不能低于 1 颗弹头
+     * 对应的倍率，否则会出现「1 颗弹头配 0.01 倍伤害」这种跌破 1 颗弹头量的结果。
+     *
+     * @param bulletCountAttribute 玩家 {@code bullet_count} 属性倍率（最低 0.01）
+     * @param baseBulletCount      属性生效前的弹头数（配件修改器算出的值，至少 1）
+     * @return 不低于 {@code 1 / baseBulletCount} 的伤害倍率
+     */
+    public static double getBulletCountDamageFactor(double bulletCountAttribute, int baseBulletCount) {
+        return Math.max(bulletCountAttribute, 1.0D / Math.max(baseBulletCount, 1));
+    }
+
+    /**
+     * 伤害表：每个距离段的伤害 ×（伤害加成 × 弹头数量倍率），逐段保留两位小数。
+     * <p>
+     * 弹头数量倍率取自 {@link #getBulletCountDamageFactor}，与 {@link #calculateBulletCount}
+     * 的「至少 1 颗」下限同口径；属性前的弹头数取缓存里配件修改器写入的值，取不到时按 1 颗算。
+     */
     public LinkedList<ExtraDamage.DistanceDamagePair> calculateDamage(AttachmentCacheProperty cacheProperty) {
         LinkedList<ExtraDamage.DistanceDamagePair> originalDamage = cacheProperty.getCache(GunProperties.DAMAGE);
         if (originalDamage == null || originalDamage.isEmpty()) {
@@ -247,12 +270,14 @@ public class PropertyCalculator {
         }
         
         float entityAttributeFactor = (float) entityAttribute.getGunDamageBonus();
-        double bulletCountAttribute = entityAttribute.getBulletCount();
+        Integer baseBulletCount = cacheProperty.getCache(ExtendedGunProperties.BULLET_COUNT);
+        double bulletCountAttribute = getBulletCountDamageFactor(
+                entityAttribute.getBulletCount(), baseBulletCount == null ? 1 : baseBulletCount);
         
         LinkedList<ExtraDamage.DistanceDamagePair> calculatedDamage = new LinkedList<>();
         
         for (ExtraDamage.DistanceDamagePair pair : originalDamage) {
-            // 伤害计算与属性的弹头属性值相乘，结果保留两位小数
+            // 伤害计算与属性的弹头数量倍率相乘，结果保留两位小数
             float rawDamage = pair.getDamage() * entityAttributeFactor * (float) bulletCountAttribute;
             // 保留两位小数
             float finalDamage = (float) (Math.round(rawDamage * 100.0) / 100.0);
