@@ -8,6 +8,7 @@ import com.tacz.guns.resource.pojo.data.gun.GunData;
 import com.tacz.guns.resource.index.CommonGunIndex;
 import com.xlxyvergil.taa.context.ShooterContext;
 import com.xlxyvergil.taa.util.EntityAttributeHelper;
+import com.xlxyvergil.taa.util.PropertyCalculator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
@@ -63,7 +64,13 @@ public class ClientGunTooltipMixin {
         // 根据枪械类型从玩家身上读取伤害加成（通用 + 特定，按配置合并）与弹头数加成
         String type = gunIndex != null ? gunIndex.getType() : null;
         EntityAttributeHelper helper = new EntityAttributeHelper(mc.player, type);
-        double multiplier = helper.getGunDamageBonus() * helper.getBulletCount();
+        // 弹头数倍率与面板 / 实际伤害同口径：不低于「1 颗弹头」对应的倍率 1/基础弹头数
+        int baseBulletCount = 1;
+        if (gunIndex != null && gunIndex.getGunData() != null && gunIndex.getGunData().getBulletData() != null) {
+            baseBulletCount = Math.max(gunIndex.getGunData().getBulletData().getBulletAmount(), 1);
+        }
+        double multiplier = helper.getGunDamageBonus()
+                * PropertyCalculator.getBulletCountDamageFactor(helper.getBulletCount(), baseBulletCount);
 
         if (multiplier == 1.0D) {
             return original;
