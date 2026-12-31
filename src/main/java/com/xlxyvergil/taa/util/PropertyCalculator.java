@@ -196,6 +196,12 @@ public class PropertyCalculator {
     
     // 新增属性计算方
     
+    /**
+     * 弹丸数：缓存值（由弹丸数修改器写入）× 多弹头属性，四舍五入取整。
+     * <p>
+     * 结果硬下限为 1：弹头数属性倍率最小 0.01，多弹头枪（如 10 颗）乘 0.01 后四舍五入成 0，
+     * 面板与后续逻辑都会拿到 0 颗，而实际开火又被保底成 1 颗，两处口径必须一致。
+     */
     public int calculateBulletCount(AttachmentCacheProperty cacheProperty) {
         Integer originalValue = cacheProperty.getCache(ExtendedGunProperties.BULLET_COUNT);
         if (originalValue == null) {
@@ -203,8 +209,8 @@ public class PropertyCalculator {
         }
         double entityAttributeFactor = entityAttribute.getBulletCount();
         double result = originalValue * entityAttributeFactor;
-        // 四舍五入取整
-        return (int) Math.round(result);
+        // 四舍五入取整后至少保留 1 颗弹头
+        return Math.max((int) Math.round(result), 1);
     }
     
     // 复杂属性计算方

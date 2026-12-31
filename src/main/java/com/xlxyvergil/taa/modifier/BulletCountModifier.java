@@ -63,8 +63,8 @@ public class BulletCountModifier implements IAttachmentModifier<Modifier, Intege
     public void eval(List<Modifier> modifiers, CacheValue<Integer> cache) {
         // 使用标准的Modifier计算逻辑
         double eval = AttachmentPropertyManager.eval(modifiers, cache.getValue());
-        // 四舍五入取整
-        cache.setValue((int) Math.round(eval));
+        // 四舍五入取整；至少保留 1 颗，缓存里不允许出现 0 或负数
+        cache.setValue(Math.max((int) Math.round(eval), 1));
     }
 
     @Override

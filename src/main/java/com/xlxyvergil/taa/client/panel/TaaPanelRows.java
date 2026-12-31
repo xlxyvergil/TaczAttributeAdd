@@ -692,7 +692,8 @@ public final class TaaPanelRows {
             }
             modified = (float) kubejsDisplayValue(player, gunItem, "BULLET_COUNT", modified, base);
         }
-        modified = Math.max(modified, 0f);
+        // 弹头数量最少 1 颗：与 PropertyCalculator.calculateBulletCount 及开火处的保底一致
+        modified = Math.max(modified, 1f);
         int shown = Math.round(modified);
         int shownDiff = Math.round(modified - base);
         // 弹丸越多越好
